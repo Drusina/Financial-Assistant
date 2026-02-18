@@ -1,0 +1,239 @@
+Crie um aplicativo full-stack chamado “Financeiro WhatsApp” com:
+
+Entrada de dados via WhatsApp Cloud API (Meta) (webhooks GET/POST + envio de mensagens).
+
+Painel financeiro web mobile-friendly (para celular e desktop).
+
+Autenticação com Replit Auth com limite prático de até 10 usuários.
+
+Banco de dados SQL (Postgres no Replit) para persistência.
+
+App Storage para armazenar mídia (áudios e imagens) recebida via WhatsApp.
+
+Objetivo do app
+
+Um agente financeiro simples de fluxo de caixa pessoal: registrar receitas e despesas via WhatsApp com mensagens tipo:
+
+“Gastei 35 com almoço hoje”
+
+“Recebi 500 do aluguel”
+E o agente deve perguntar informações faltantes (ex.: categoria, forma de pagamento, data se não for hoje, descrição/título) e então salvar.
+O agente também responde perguntas curtas via WhatsApp:
+
+“Quanto gastei hoje?”
+
+“Qual meu saldo atual?”
+
+“Resumo do mês”
+
+“Gastos por categoria este mês”
+
+Requisitos funcionais (MVP)
+1) Usuários e vinculação WhatsApp
+
+Login via Replit Auth.
+
+Cada usuário tem seus próprios lançamentos (multiusuário).
+
+Implementar fluxo de “vincular WhatsApp”:
+
+No painel, usuário gera um código de pareamento (ex.: 6 dígitos).
+
+Usuário manda no WhatsApp: “VINCULAR 123456”
+
+O sistema liga aquele phone_number_id/from do WhatsApp ao usuário logado.
+
+Se a mensagem vier de número não vinculado: responder com instrução curta (“Abra o painel e gere um código de vinculação.”).
+
+2) Registro de transações (receitas e despesas)
+
+Cada transação deve salvar tudo:
+
+tipo: INCOME ou EXPENSE
+
+valor (decimal)
+
+data/hora (default: agora; aceitar “hoje/ontem/anteontem” e datas)
+
+título curto (ex.: “Aluguel kit-net”, “Almoço”, “Diesel”)
+
+descrição/observação (opcional)
+
+categoria (classificada por contexto; se dúvida, perguntar)
+
+forma de pagamento: PIX, DEBITO, CREDITO, DINHEIRO, TRANSFERENCIA, BOLETO, OUTRO
+
+fonte da entrada: whatsapp_text, whatsapp_audio, whatsapp_image, web_manual
+
+anexos: URLs/keys no App Storage (quando houver)
+
+confiabilidade do parse (ex.: 0–1) e “precisa confirmação?” (bool)
+
+Categorias (sem lista fixa obrigatória), mas o sistema deve manter um conjunto padrão e expandível:
+
+Alimentação, Transporte, Moradia, Saúde, Educação, Lazer, Compras, Assinaturas, Impostos/Taxas, Investimentos, Serviços, Outros
+Regra: se o classificador tiver incerteza, fazer 1 pergunta objetiva:
+“Qual a categoria? (Alimentação/Transporte/Moradia/…)”
+
+3) Conversa no WhatsApp (curta e objetiva)
+
+Responder sempre com textos curtos.
+
+Quando faltar algo essencial, perguntar uma coisa por vez.
+
+Confirmar antes de salvar quando houver ambiguidade (valor/data/categoria).
+
+Exemplos:
+
+Usuário: “Gastei 50 no mercado”
+
+Bot: “Forma de pagamento? (PIX/Débito/Crédito/Dinheiro)”
+
+Usuário: “Crédito”
+
+Bot: “Categoria: Alimentação ou Compras?”
+
+Usuário: “Alimentação”
+
+Bot: “Salvei: R$ 50, Mercado, hoje, Crédito, Alimentação.”
+
+4) Suporte a áudio e imagem
+
+Para áudio: baixar mídia do WhatsApp, guardar no App Storage e transcrever.
+
+Implementar com um provedor de transcrição plugável (ex.: OpenAI Whisper via API OU alternativa), usando variável de ambiente.
+
+Se não houver chave/configuração, responder: “Áudio recebido, mas transcrição não configurada. Envie em texto por enquanto.”
+
+Para imagem de comprovante: baixar a imagem e tentar extrair valor/data/descrição via modelo multimodal plugável (ou fallback pedindo para o usuário informar manualmente).
+
+Se não configurado, pedir os campos essenciais (valor + o que foi + forma de pagamento + data).
+
+IMPORTANTE: Não inventar dados. Se não tiver certeza, perguntar.
+
+5) Comandos pelo WhatsApp
+
+Implementar intents (com exemplos e testes):
+
+“SALDO” → saldo do mês e saldo do dia (entradas - saídas)
+
+“GASTOS HOJE” / “GASTEI HOJE”
+
+“RECEITAS HOJE”
+
+“RESUMO MÊS”
+
+“CATEGORIAS MÊS”
+
+“ÚLTIMAS 5” (últimas 5 transações)
+
+“APAGAR ÚLTIMA” (com confirmação)
+
+“CORRIGIR ÚLTIMA” (fluxo guiado: valor/data/categoria/pagamento/título)
+
+Saldo: como não há “contas” separadas, saldo é (soma receitas) - (soma despesas) no período, e pode ter um saldo “geral histórico”.
+
+Painel web (mobile-friendly)
+
+Frontend em React/Next.js (escolha a opção mais simples no Replit) com Tailwind.
+Rotas/telas:
+
+Dashboard
+
+Card: Saldo atual (geral)
+
+Card: Entradas no mês vs Saídas no mês (gráfico)
+
+Card: Categorias do mês (pizza ou barra)
+
+Transações
+
+Lista paginada com filtros: período, tipo, categoria
+
+Botão: adicionar manualmente
+
+Vincular WhatsApp
+
+Gerar código
+
+Mostrar status do número vinculado
+
+Config
+
+timezone default America/Cuiaba
+
+preferências simples (ex.: categoria padrão quando não identificar)
+
+Backend / Integrações
+
+Node.js + TypeScript + Express (ou framework equivalente sugerido pelo Agent).
+
+Banco: Postgres do Replit (usar ORM Prisma ou Drizzle; prefiro Prisma).
+
+Migrations versionadas.
+
+App Storage: salvar objetos de mídia (áudio/imagem) e guardar referência no DB. (Replit App Storage existe e tem SDK oficial.)
+
+WhatsApp Cloud API:
+
+Endpoint GET /webhook para verificação (hub.challenge + verify token).
+
+Endpoint POST /webhook para eventos.
+
+Validar assinatura X-Hub-Signature-256 com HMAC-SHA256 usando APP_SECRET antes de processar. Se falhar: 401. (Meta assina os webhooks.)
+
+Função para enviar mensagem de volta via Cloud API.
+
+Variáveis de ambiente: WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET.
+
+Lógica de IA (interpretação de mensagens)
+
+Não use “chat genérico” sem regras. Implementar um parser determinístico + classificador leve:
+
+Extrair:
+
+tipo (gastei/paguei = despesa; recebi/ganhei/entrou = receita)
+
+valor (R$ / números)
+
+data (hoje/ontem/“dia 10”/YYYY-MM-DD)
+
+descrição (o resto)
+
+Inferir categoria por palavras-chave + fallback pergunta
+
+Perguntar forma de pagamento se não vier explícito
+
+Gerar título curto automaticamente (“Almoço”, “Mercado”, “Aluguel”, etc.), mas permitir o usuário corrigir.
+
+Manter “estado de conversa” por usuário (no DB) para saber qual pergunta está pendente e concluir o cadastro.
+
+Segurança / Qualidade
+
+Rate limit básico no webhook.
+
+Logs sem vazar tokens.
+
+Testes unitários:
+
+parse de valor/data
+
+intents de comandos
+
+fluxo de “perguntar campos faltantes”
+
+validação da assinatura (com casos válido/inválido)
+
+Entrega
+
+Projeto funcionando no Replit com:
+
+Deploy web do painel
+
+Webhook configurável
+
+Seed de categorias
+
+Documentação no README: como configurar o app no Meta Developers, setar webhook, tokens, e testar envio/recebimento.
+
+Não implementar controle de faturas/parcelas/vencimentos de cartão.
