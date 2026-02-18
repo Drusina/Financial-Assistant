@@ -59,11 +59,37 @@ export async function sendWhatsappMessage(
   }
 }
 
+export async function downloadWhatsappMedia(mediaId: string): Promise<Buffer> {
+  if (!WHATSAPP_TOKEN) {
+    throw new Error("WHATSAPP_TOKEN not configured");
+  }
+
+  const metaUrl = `https://graph.facebook.com/v21.0/${mediaId}`;
+  const metaRes = await fetch(metaUrl, {
+    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+  });
+  if (!metaRes.ok) {
+    throw new Error(`Failed to get media URL: ${await metaRes.text()}`);
+  }
+  const metaData = (await metaRes.json()) as { url: string };
+
+  const mediaRes = await fetch(metaData.url, {
+    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+  });
+  if (!mediaRes.ok) {
+    throw new Error(`Failed to download media: ${mediaRes.status}`);
+  }
+
+  const arrayBuffer = await mediaRes.arrayBuffer();
+  return Buffer.from(arrayBuffer);
+}
+
 export function extractWebhookMessage(body: any): {
   from: string;
   text: string;
   messageId: string;
   type: string;
+  mediaId?: string;
 } | null {
   try {
     const entry = body?.entry?.[0];
@@ -79,13 +105,17 @@ export function extractWebhookMessage(body: any): {
     const type = msg.type;
 
     let text = "";
+    let mediaId: string | undefined;
+
     if (type === "text") {
       text = msg.text?.body || "";
     } else if (type === "interactive") {
       text = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || "";
+    } else if (type === "audio") {
+      mediaId = msg.audio?.id;
     }
 
-    return { from, text, messageId, type };
+    return { from, text, messageId, type, mediaId };
   } catch {
     return null;
   }

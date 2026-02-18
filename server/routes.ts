@@ -6,7 +6,12 @@ import {
   verifyWebhookSignature,
   sendWhatsappMessage,
   extractWebhookMessage,
+  downloadWhatsappMedia,
 } from "./whatsapp-api";
+import {
+  ensureCompatibleFormat,
+  speechToText,
+} from "./replit_integrations/audio/client";
 import {
   parseMessage,
   isCommand,
@@ -14,7 +19,9 @@ import {
   getFieldQuestion,
   parseFieldAnswer,
 } from "./whatsapp-parser";
-import { insertManualTransactionSchema } from "@shared/schema";
+import { insertManualTransactionSchema, ENTRY_SOURCES } from "@shared/schema";
+
+type EntrySource = (typeof ENTRY_SOURCES)[number];
 import { log } from "./index";
 
 export async function registerRoutes(
@@ -214,13 +221,37 @@ export async function registerRoutes(
 
       log(`Message from ${msg.from}: type=${msg.type}, text="${msg.text}"`);
 
-      if (msg.type !== "text") {
-        if (msg.type === "audio") {
+      if (msg.type === "audio" && msg.mediaId) {
+        log(`Audio message from ${msg.from}, mediaId=${msg.mediaId}`);
+        try {
+          await sendWhatsappMessage(msg.from, "Processando seu áudio...");
+
+          const audioBuffer = await downloadWhatsappMedia(msg.mediaId);
+          log(`Downloaded audio: ${audioBuffer.length} bytes`);
+
+          const { buffer: compatibleBuffer, format } = await ensureCompatibleFormat(audioBuffer);
+          log(`Converted audio to ${format}: ${compatibleBuffer.length} bytes`);
+
+          const transcript = await speechToText(compatibleBuffer, format);
+          log(`Transcribed audio from ${msg.from}: "${transcript}"`);
+
+          if (!transcript || transcript.trim().length === 0) {
+            await sendWhatsappMessage(msg.from, "Não consegui entender o áudio. Tente novamente ou envie em texto.");
+          } else {
+            await handleWhatsappText(msg.from, transcript.trim(), "whatsapp_audio");
+          }
+        } catch (error) {
+          console.error("Audio processing error:", error);
           await sendWhatsappMessage(
             msg.from,
-            "Áudio recebido, mas transcrição não configurada. Envie em texto por enquanto."
+            "Erro ao processar o áudio. Tente novamente ou envie em texto."
           );
-        } else if (msg.type === "image") {
+        }
+        return res.status(200).send("OK");
+      }
+
+      if (msg.type !== "text") {
+        if (msg.type === "image") {
           await sendWhatsappMessage(
             msg.from,
             "Imagem recebida. Para registrar, envie o valor, descrição e forma de pagamento em texto."
@@ -240,7 +271,7 @@ export async function registerRoutes(
   return httpServer;
 }
 
-async function handleWhatsappText(from: string, text: string) {
+async function handleWhatsappText(from: string, text: string, source: EntrySource = "whatsapp_text") {
   const link = await storage.getWhatsappLinkByPhone(from);
   const command = isCommand(text);
 
@@ -297,12 +328,13 @@ async function handleWhatsappText(from: string, text: string) {
   if (missingField) {
     await storage.upsertConversationState(from, `asking_${missingField}`, {
       parsed,
+      source,
     });
     await sendWhatsappMessage(from, getFieldQuestion(missingField));
     return;
   }
 
-  await saveTransaction(from, userId, parsed);
+  await saveTransaction(from, userId, parsed, source);
 }
 
 async function handlePendingConversation(
@@ -396,14 +428,15 @@ async function handlePendingConversation(
       return;
     }
 
-    await saveTransaction(from, userId, parsed);
+    await saveTransaction(from, userId, parsed, pendingData?.source || "whatsapp_text");
   }
 }
 
 async function saveTransaction(
   from: string,
   userId: string,
-  parsed: any
+  parsed: any,
+  source: EntrySource = "whatsapp_text"
 ) {
   const title = parsed.title || "Transação";
   const date = parsed.date || new Date();
@@ -417,7 +450,7 @@ async function saveTransaction(
     description: parsed.description || null,
     category: parsed.category || "Outros",
     paymentMethod: parsed.paymentMethod || "OUTRO",
-    source: "whatsapp_text",
+    source,
     confidence: String(parsed.confidence || 0.5),
   });
 
