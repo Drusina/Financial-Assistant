@@ -12,6 +12,7 @@ import {
   ensureCompatibleFormat,
   speechToText,
 } from "./replit_integrations/audio/client";
+import { parseWithAI } from "./ai-parser";
 import {
   parseMessage,
   isCommand,
@@ -238,7 +239,7 @@ export async function registerRoutes(
           if (!transcript || transcript.trim().length === 0) {
             await sendWhatsappMessage(msg.from, "Não consegui entender o áudio. Tente novamente ou envie em texto.");
           } else {
-            await handleWhatsappText(msg.from, transcript.trim(), "whatsapp_audio");
+            await handleAudioTranscript(msg.from, transcript.trim());
           }
         } catch (error) {
           console.error("Audio processing error:", error);
@@ -269,6 +270,65 @@ export async function registerRoutes(
   });
 
   return httpServer;
+}
+
+async function handleAudioTranscript(from: string, transcript: string) {
+  const lower = transcript.toLowerCase().trim();
+
+  if (lower.startsWith("vincular ")) {
+    await handleWhatsappText(from, transcript, "whatsapp_audio");
+    return;
+  }
+
+  const link = await storage.getWhatsappLinkByPhone(from);
+
+  if (!link) {
+    await sendWhatsappMessage(
+      from,
+      "Número não vinculado. Abra o painel web, faça login e gere um código de vinculação."
+    );
+    return;
+  }
+
+  const userId = link.userId;
+
+  const convState = await storage.getConversationState(from);
+  if (convState && convState.state !== "idle") {
+    await handlePendingConversation(from, userId, convState, transcript);
+    return;
+  }
+
+  const command = isCommand(transcript);
+  if (command) {
+    await handleCommand(from, userId, command, transcript);
+    return;
+  }
+
+  log(`AI parsing audio transcript: "${transcript}"`);
+  const parsed = await parseWithAI(transcript);
+
+  if (!parsed) {
+    log(`AI parser could not interpret: "${transcript}"`);
+    await sendWhatsappMessage(
+      from,
+      `Ouvi: "${transcript}"\nNão consegui identificar uma transação. Tente dizer algo como "Gastei cinquenta reais no mercado".`
+    );
+    return;
+  }
+
+  log(`AI parsed result: type=${parsed.type}, amount=${parsed.amount}, title=${parsed.title}, category=${parsed.category}, paymentMethod=${parsed.paymentMethod}`);
+
+  const missingField = getMissingFields(parsed as any);
+  if (missingField) {
+    await storage.upsertConversationState(from, `asking_${missingField}`, {
+      parsed,
+      source: "whatsapp_audio",
+    });
+    await sendWhatsappMessage(from, getFieldQuestion(missingField));
+    return;
+  }
+
+  await saveTransaction(from, userId, parsed, "whatsapp_audio");
 }
 
 async function handleWhatsappText(from: string, text: string, source: EntrySource = "whatsapp_text") {
