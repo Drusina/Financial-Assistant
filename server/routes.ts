@@ -246,13 +246,17 @@ async function handleWhatsappText(from: string, text: string) {
 
   if (command === "VINCULAR") {
     const code = text.replace(/vincular\s*/i, "").trim();
+    log(`Pairing attempt: code="${code}" from=${from}`);
     const pc = await storage.getPairingCode(code);
+    log(`Pairing code lookup result: ${pc ? `found (id=${pc.id}, userId=${pc.userId}, expires=${pc.expiresAt})` : "NOT FOUND"}`);
     if (pc) {
       await storage.createWhatsappLink(pc.userId, from);
       await storage.markPairingCodeUsed(pc.id);
       await storage.upsertConversationState(from, "idle");
+      log(`WhatsApp linked successfully: ${from} -> ${pc.userId}`);
       await sendWhatsappMessage(from, "WhatsApp vinculado com sucesso! Agora você pode registrar transações enviando mensagens como 'Gastei 50 no mercado'.");
     } else {
+      log(`Pairing FAILED for code="${code}"`);
       await sendWhatsappMessage(from, "Código inválido ou expirado. Gere um novo código no painel web.");
     }
     return;

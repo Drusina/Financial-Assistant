@@ -278,6 +278,18 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getPairingCode(code: string) {
+    const now = new Date();
+    console.log(`[getPairingCode] Looking for code="${code}", now=${now.toISOString()}`);
+    const allCodes = await db
+      .select()
+      .from(pairingCodes)
+      .where(eq(pairingCodes.code, code));
+    if (allCodes.length > 0) {
+      const c = allCodes[0];
+      console.log(`[getPairingCode] Found code: used=${c.used}, expiresAt=${c.expiresAt}, expired=${new Date(c.expiresAt) < now}`);
+    } else {
+      console.log(`[getPairingCode] Code not found in DB at all`);
+    }
     const [pc] = await db
       .select()
       .from(pairingCodes)
@@ -285,7 +297,7 @@ export class DatabaseStorage implements IStorage {
         and(
           eq(pairingCodes.code, code),
           eq(pairingCodes.used, false),
-          gte(pairingCodes.expiresAt, new Date())
+          gte(pairingCodes.expiresAt, now)
         )
       );
     return pc;
