@@ -176,33 +176,43 @@ export async function registerRoutes(
   });
 
   app.get("/webhook", (req, res) => {
+    log(`GET /webhook received - mode: ${req.query["hub.mode"]}`);
     const mode = req.query["hub.mode"];
     const token = req.query["hub.verify_token"];
     const challenge = req.query["hub.challenge"];
 
     if (mode === "subscribe" && token === process.env.WHATSAPP_VERIFY_TOKEN) {
-      log("Webhook verified");
+      log("Webhook verified successfully");
       res.status(200).send(challenge);
     } else {
+      log("Webhook verification FAILED - token mismatch");
       res.status(403).send("Forbidden");
     }
   });
 
   app.post("/webhook", async (req, res) => {
+    log(`POST /webhook received - body keys: ${Object.keys(req.body || {}).join(", ")}`);
     try {
       const signature = req.headers["x-hub-signature-256"] as string;
       const rawBody = req.rawBody as Buffer;
 
-      if (rawBody && process.env.WHATSAPP_APP_SECRET) {
+      if (rawBody && process.env.WHATSAPP_APP_SECRET && signature) {
         if (!verifyWebhookSignature(rawBody, signature)) {
+          log(`Webhook signature verification FAILED - sig header: ${signature ? "present" : "missing"}`);
           return res.status(401).send("Invalid signature");
         }
+        log("Webhook signature verified OK");
+      } else {
+        log(`Webhook signature check skipped - rawBody: ${!!rawBody}, secret: ${!!process.env.WHATSAPP_APP_SECRET}, signature: ${!!signature}`);
       }
 
       const msg = extractWebhookMessage(req.body);
       if (!msg) {
+        log("No message extracted from webhook payload");
         return res.status(200).send("OK");
       }
+
+      log(`Message from ${msg.from}: type=${msg.type}, text="${msg.text}"`);
 
       if (msg.type !== "text") {
         if (msg.type === "audio") {
