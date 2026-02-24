@@ -10,7 +10,7 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/use-auth";
 import { Skeleton } from "@/components/ui/skeleton";
 import NotFound from "@/pages/not-found";
-import Landing from "@/pages/landing";
+import AuthPage from "@/pages/auth-page";
 import Dashboard from "@/pages/dashboard";
 import Transactions from "@/pages/transactions";
 import WhatsAppLinkPage from "@/pages/whatsapp-link";
@@ -61,7 +61,7 @@ function AppContent() {
   }
 
   if (!user) {
-    return <Landing />;
+    return <AuthPage />;
   }
 
   return <AuthenticatedApp />;

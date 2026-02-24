@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
+import { setupAuth, registerAuthRoutes, isAuthenticated } from "./auth";
 import {
   verifyWebhookSignature,
   sendWhatsappMessage,
@@ -11,7 +11,7 @@ import {
 import {
   ensureCompatibleFormat,
   speechToText,
-} from "./replit_integrations/audio/client";
+} from "./audio";
 import { parseWithAI } from "./ai-parser";
 import {
   parseMessage,
@@ -36,7 +36,7 @@ export async function registerRoutes(
 
   app.get("/api/dashboard", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const data = await storage.getDashboardData(userId);
       res.json(data);
     } catch (error) {
@@ -47,7 +47,7 @@ export async function registerRoutes(
 
   app.get("/api/transactions", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 15;
       const type = req.query.type as string;
@@ -70,7 +70,7 @@ export async function registerRoutes(
 
   app.post("/api/transactions", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const parsed = insertManualTransactionSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({
@@ -110,7 +110,7 @@ export async function registerRoutes(
 
   app.get("/api/whatsapp/status", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const link = await storage.getWhatsappLinkByUser(userId);
       const activePairing = await storage.getActivePairingCode(userId);
 
@@ -130,7 +130,7 @@ export async function registerRoutes(
     isAuthenticated,
     async (req: any, res) => {
       try {
-        const userId = req.user.claims.sub;
+        const userId = req.user.id;
         const code = String(Math.floor(100000 + Math.random() * 900000));
         const pc = await storage.createPairingCode(userId, code);
         res.json({ code: pc.code, expiresAt: pc.expiresAt });
@@ -142,7 +142,7 @@ export async function registerRoutes(
 
   app.post("/api/whatsapp/unlink", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       await storage.deleteWhatsappLink(userId);
       res.json({ ok: true });
     } catch (error) {
@@ -152,7 +152,7 @@ export async function registerRoutes(
 
   app.get("/api/settings", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       let settings = await storage.getSettings(userId);
       if (!settings) {
         settings = await storage.upsertSettings(userId, {
@@ -168,7 +168,7 @@ export async function registerRoutes(
 
   app.put("/api/settings", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const { timezone, defaultCategory } = req.body;
       if (!timezone || typeof timezone !== "string") {
         return res.status(400).json({ message: "Timezone é obrigatório" });
